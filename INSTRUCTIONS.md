@@ -11,9 +11,10 @@ were reported by the user or by an earlier session and could not be checked agai
 Bring this PC to the state of the laptop this repository was made on:
 
 - SteamVR runs **headless, without the Steam client**: no headset, the `null` driver provides a fake HMD,
-  and `steamvr.vrsettings` carries exactly the four settings of `config\steamvr.vrsettings`
+  and `steamvr.vrsettings` carries the five settings of `config\steamvr.vrsettings`
   (`steamvr.requireHmd=false`, `steamvr.forcedDriver="null"`, `steamvr.activateMultipleDrivers=true`,
-  `driver_null.enable=true`).
+  `driver_null.enable=true`, `power.turnOffControllersTimeout=0`; the last one keeps a wireless tracker
+  switched on while SteamVR runs, see P18).
 - OpenVR is registered for this SteamVR (`runtime = Root`, `config = Root\config`, `log = Root\logs`).
 - The SteamVR "Room Setup" wizard, which SteamVR opens at every start because there is no headset, is
   closed automatically by the launcher.
@@ -89,15 +90,16 @@ P2 (missing SteamVR files), P12 (Python version) and P13 (SteamVR still running)
 powershell -NoProfile -ExecutionPolicy Bypass -File "$Repo\setup.ps1" -RunTests
 ```
 `setup.ps1` is idempotent and safe to re-run. It (1) registers OpenVR with `vrpathreg`
-(runtime = `$Root`, config = `$Root\config`, log = `$Root\logs`), (2) merges the four settings into
-`$Root\config\steamvr.vrsettings` (creates it, keeps other keys, writes `steamvr.vrsettings.bak-<time>` before
-changing an existing file), (3) installs `bridge\requirements.txt` with pip, (4) runs the self-test.
+(runtime = `$Root`, config = `$Root\config`, log = `$Root\logs`), (2) merges the five settings into
+`$Root\config\steamvr.vrsettings` (creates it, keeps other keys, sets `power.turnOffControllersTimeout` to 0
+also when the file has the default 300, writes `steamvr.vrsettings.bak-<time>` before changing an existing
+file), (3) installs `bridge\requirements.txt` with pip, (4) runs the self-test.
 Expected: `[done]` lines for what it changed, `[ ok ]  self-test passed (66 checks)` and exit code 0.
 Verify:
 
 ```powershell
 & "$Root\bin\win64\vrpathreg.exe" show        # Runtime path = C:\SteamVR, Config path = ...\config, Log path = ...\logs
-Get-Content "$Root\config\steamvr.vrsettings"
+Get-Content "$Root\config\steamvr.vrsettings"     # the five keys; "power": { "turnOffControllersTimeout": 0 } among them
 powershell -NoProfile -ExecutionPolicy Bypass -File "$Repo\setup.ps1" -DryRun     # now: everything already in place
 ```
 Exit codes of `setup.ps1`: 0 ok, 1 prerequisites, 2 SteamVR running, 3 registration, 4 settings, 5 pip, 6 self-test.
@@ -313,10 +315,9 @@ the wizard sometimes has no window within the 8 s grace period, so the script fa
 one process. Both outcomes are fine.
 
 **P8. `entering standby` / `leaving standby` lines every few seconds or minutes.** Harmless: the null HMD
-has no user presence, so SteamVR idles. Observed once on the laptop: `lighthouse: Device LHR-<tracker> powering
-off upon entering standby` about 40 s after `entering standby` **[not investigated; a wireless tracker may switch
-off when SteamVR idles for a while; switching it on again or moving it brings it back and the bridge keeps
-waiting and resumes]**.
+has no user presence, so SteamVR idles (the number in front is the device index; device 0 is the null HMD).
+A line `1 - entering standby` (the tracker is device 1) followed by `lighthouse: Device LHR-<tracker> powering
+off upon entering standby` is different: the wireless tracker is being switched off, see P18.
 
 **P9. Only one base station is seen, or tracking jumps.** Cause: two base stations on the same channel. The
 symptom is this line in the current run of `vrserver.txt`:
@@ -328,9 +329,10 @@ give each base station its own channel (Base Station 2.0: set the channel on the
 SteamVR learns the channels into `config\lighthouse\lighthousedb.json` as `sobChannel`), restart SteamVR and
 check for two `LHB-` activations and a `SECONDARY base` line.
 
-**P10. A wireless tracker is switched off when SteamVR exits** (log: `powering off upon entering standby`
-or at shutdown). Fix: switch it on again after each start; the bridge shows `waiting for a tracker (SteamVR
-is running, retrying)...` and connects when it appears. It does not send while the tracker pose is not valid.
+**P10. A wireless tracker is switched off when SteamVR exits** (`power.powerOffOnExit`, default true). Fix:
+switch it on again after each start; the bridge shows `waiting for a tracker (SteamVR is running,
+retrying)...` and connects when it appears. It does not send while the tracker pose is not valid. (A tracker
+that switches off while SteamVR keeps running is P18.)
 
 **P11. `WARNING: waiting to recenter: the front axis (-y) is only <n> deg from vertical ...`.** Cause: the
 tracker axis chosen with `--front` points (nearly) up or down, so the front direction of the head is not
@@ -367,6 +369,24 @@ SceneRotator mode does not have this problem: it retries until SteamVR and the t
 sends them correctly. Check the receive port (9000), that Flip is off, and that nothing else (a second bridge)
 uses the port. To look at the traffic without Reaper run the bridge with `--port 9100` and your own UDP listener.
 
+**P18. The wireless tracker switches itself off while SteamVR keeps running (the bridge shows `waiting for a
+tracker`).** Symptom: the tracker's LED goes out although SteamVR is still running (laptop, 2026-12-01: about
+22 minutes after the start); the current run of `vrserver.txt` has these two lines together:
+```
+... [Info] - 1 - entering standby
+... [Info] - lighthouse: Device LHR-<tracker> powering off upon entering standby.
+```
+Cause: with no headset SteamVR idles, and the tracker is put to standby and powered off after
+`power.turnOffControllersTimeout` seconds (default 300 in `resources\settings\default.vrsettings`; the settings
+schema, `resources\settingsschema.vrsettings`, maps 0 to "Never") **[inferred from the setting's name, the log
+lines and the effect of the fix; the exact idle condition was not investigated]**. Fix: `power.turnOffControllersTimeout = 0`
+in `config\steamvr.vrsettings`. `config\steamvr.vrsettings` of this repository has it and `setup.ps1` merges it
+(also over the default 300, keeping other `power` keys) while SteamVR is stopped (rule 3). On the laptop, with
+the setting at 0, the tracker stayed on through many later `0 - entering standby` lines of the null HMD, with no
+`1 - entering standby`. Consequence: the tracker now stays on and drains its battery for as long as SteamVR
+runs, and only goes off when SteamVR exits (`power.powerOffOnExit`, default true, P10) or when it is switched
+off by hand; if SteamVR is left running unattended, switch the tracker off yourself.
+
 ## 6. Machine-specific values: do NOT copy them, do not expect them to match
 
 These belong to the laptop's hardware and history. They are examples only; your PC will show different ones
@@ -382,7 +402,7 @@ and that is correct:
 ## 7. Done checklist
 
 - [ ] `setup.ps1 -DryRun` ends with "everything is already in place" and `setup.ps1 -RunTests` passed.
-- [ ] `vrpathreg.exe show` points at `$Root`, `$Root\config`, `$Root\logs`; `steamvr.vrsettings` has the four keys.
+- [ ] `vrpathreg.exe show` points at `$Root`, `$Root\config`, `$Root\logs`; `steamvr.vrsettings` has the five keys (including `power.turnOffControllersTimeout` = 0).
 - [ ] Headless start: `Active HMD set to null.Null Serial Number`, lighthouse driver loaded, vrmonitor stays up
       for 60 s, no new Event ID 26 for `d3dx10_43.dll`, room-setup wizard closed, clean stop.
 - [ ] Tracker (USB, then wireless): in `vrcmd --info`, both base stations seen, `BOOTSTRAPPED`/`CALIBRATED`,

@@ -19,7 +19,7 @@ C:\SteamVR\                    SteamVR itself (downloaded by you with DepotDownl
     start-headtracker.cmd/.ps1 one command: start SteamVR, run the bridge, stop SteamVR afterwards
     start-headless.ps1         start SteamVR headless (closes the Room Setup wizard)
     stop-headless.ps1          stop SteamVR cleanly
-    config\steamvr.vrsettings  the four headless settings that setup.ps1 merges into SteamVR's config
+    config\steamvr.vrsettings  the headless settings (and the tracker auto-off setting) that setup.ps1 merges into SteamVR's config
     bridge\                    the OSC bridge (openvr-osc.py, triad_openvr, requirements, README, CREDITS)
     tests\test_scenerotator.py self-test of the math and the send loop (no SteamVR needed)
 ```
@@ -53,7 +53,9 @@ C:\SteamVR\                    SteamVR itself (downloaded by you with DepotDownl
 
 ## Daily use
 
-Switch on the tracker (it is switched off when SteamVR exits), then double-click or run
+Switch on the tracker (it is switched off when SteamVR exits; while SteamVR runs it stays on, because
+`setup.ps1` sets `power.turnOffControllersTimeout` to 0, so switch it off yourself if you leave SteamVR running
+for long), then double-click or run
 `C:\SteamVR\SteamVR-OSC\start-headtracker.cmd`. It starts SteamVR, waits for the tracker, and runs the
 bridge in the same window. Keys in that window:
 
@@ -90,7 +92,8 @@ SteamVR root; `-Root` overrides it.
 ## Troubleshooting
 
 `INSTRUCTIONS.md` section 5 lists the problems met while building this setup (missing DirectX DLL, Room Setup
-wizard, base station channel conflict, standby, Python versions, the Ctrl+C prompt, ...) with their causes and fixes.
+wizard, base station channel conflict, standby, the tracker switching off by itself, Python versions, the Ctrl+C
+prompt, ...) with their causes and fixes.
 
 ## Credits and licensing
 

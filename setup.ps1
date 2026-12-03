@@ -21,9 +21,12 @@
        when already set; shows the state before and after. (exit code 3 on failure)
     3. Merges the headless keys of config\steamvr.vrsettings (this repository) into
        <Root>\config\steamvr.vrsettings: steamvr.requireHmd=false, steamvr.forcedDriver="null",
-       steamvr.activateMultipleDrivers=true, driver_null.enable=true. Creates the file if it is
-       missing, keeps all other keys, backs the old file up as steamvr.vrsettings.bak-<time>
-       before changing it, and writes valid JSON. (exit code 4 on failure)
+       steamvr.activateMultipleDrivers=true, driver_null.enable=true, and
+       power.turnOffControllersTimeout=0 (without a headset SteamVR goes to standby and would
+       switch a wireless tracker off; the default is 300 s, 0 = never; the tracker then stays on
+       until SteamVR exits). Creates the file if it is missing, keeps all other keys, backs the
+       old file up as steamvr.vrsettings.bak-<time> before changing it, and writes valid JSON.
+       (exit code 4 on failure)
     4. Installs the packages pinned in bridge\requirements.txt with pip (skipped when the pinned
        versions are already installed). (exit code 5 on failure)
     5. With -RunTests: runs tests\test_scenerotator.py. (exit code 6 on failure)
@@ -218,7 +221,13 @@ if ($Only -contains 'settings') {
     catch { Stop-Setup 4 "cannot read the template $templateFile : $_" }
 
     $isObject = { param($v) $v -is [System.Management.Automation.PSCustomObject] }
-    function Same($a, $b) { $null -ne $a -and $null -ne $b -and $a.GetType() -eq $b.GetType() -and $a -ceq $b }
+    function IsNum($v) { $v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal] }
+    # numbers compare by value (SteamVR may store 0 or 0.0); everything else by type and value
+    function Same($a, $b) {
+        if ($null -eq $a -or $null -eq $b) { return $false }
+        if ((IsNum $a) -and (IsNum $b)) { return [double]$a -eq [double]$b }
+        $a.GetType() -eq $b.GetType() -and $a -ceq $b
+    }
     function Show($v) { if ($v -is [string]) { '"' + $v + '"' } elseif ($v -is [bool]) { $v.ToString().ToLowerInvariant() } else { "$v" } }
 
     # merge the template into the target; every difference is added to $changes

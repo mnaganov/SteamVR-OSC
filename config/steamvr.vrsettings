@@ -6,5 +6,8 @@
    },
    "driver_null" : {
       "enable" : true
+   },
+   "power" : {
+      "turnOffControllersTimeout" : 0
    }
 }
